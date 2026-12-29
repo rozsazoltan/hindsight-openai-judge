@@ -4,11 +4,17 @@ Run official [Hindsight System Evals](https://github.com/hindsightai/hindsight/t
 
 This unofficial patch repository installs its own pinned upstream checkout, adds the judge backend, and runs existing Hindsight benchmarks without leaving this repository.
 
-## Quick start (Windows)
+## Quick start
 
 Prerequisites: Git, Python 3.11+, [uv](https://docs.astral.sh/uv/), a running Hindsight API server, and an independent judge API.
 
-From this repository:
+From the repository root on Linux or macOS (Python 3.11+ must be available as `python3`):
+
+```sh
+./install.sh
+```
+
+On Windows (PowerShell):
 
 ```powershell
 .\install.ps1
@@ -30,6 +36,12 @@ This example matches an Unsloth Studio gateway; use an actual model ID and key s
 ### Benchmark
 
 Start with the model you want to test configured in your Hindsight server.
+
+```sh
+./bench.sh run lfm-q8
+```
+
+Or in PowerShell:
 
 ```powershell
 .\bench.ps1 run lfm-q8
@@ -60,7 +72,17 @@ No directory changes or separate dependency/configuration commands. The installe
 
 Default server: `http://127.0.0.1:8890`; default suite: `retain`. Other supported suites: `recall`, `reflect`, `consolidation`, `refresh-pages`, `all`. Add `--full` for exhaustive cases. `--skip-smoke` is useful only after preflight is known to work. A result label cannot overwrite an existing report; choose a fresh label for retries.
 
-For Linux/macOS, or if PowerShell script execution is restricted, use Python directly:
+On Linux and macOS, replace `.\bench.ps1` with `./bench.sh` in any example.
+The installer accepts `--hindsight-root`, `--check-only` and `--skip-sync`.
+
+```sh
+./bench.sh smoke
+./bench.sh run lfm-q8
+./bench.sh compare lfm-q8 gpt-oss-20b
+./install.sh --hindsight-root "$HOME/src/hindsight" --check-only
+```
+
+You can also run the Python scripts directly:
 
 ```sh
 python3 scripts/install.py

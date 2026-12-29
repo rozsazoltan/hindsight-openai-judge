@@ -64,7 +64,7 @@ def main() -> int:
         parser.error("uv is required on PATH.")
     if managed and not root.exists():
         if args.check_only:
-            parser.error("Managed checkout is not installed yet. Run install.ps1 first.")
+            parser.error("Managed checkout is not installed yet. Run ./install.sh or .\\install.ps1 first.")
         print(f"Installing pinned Hindsight commit {UPSTREAM_COMMIT}", flush=True)
         fetch_checkout(root)
     if not (root / TARGET).is_file() or not (root / EVALS / "pyproject.toml").is_file():
@@ -103,10 +103,10 @@ def main() -> int:
             subprocess.run(["uv", "sync"], cwd=root / EVALS, check=True)
         except (OSError, subprocess.CalledProcessError) as exc:
             print(f"Patch is installed, but uv sync failed: {exc}", file=sys.stderr)
-            print("Fix dependency setup and run install.ps1 again.", file=sys.stderr)
+            print("Fix dependency setup and rerun the installer.", file=sys.stderr)
             return 1
     create_env()
-    print("Installation complete. Configure .env, then run bench.ps1 smoke or bench.ps1 run <label>.")
+    print("Installation complete. Configure .env, then run ./bench.sh smoke or .\\bench.ps1 smoke.")
     if not managed:
         print(f"Custom checkout: pass --hindsight-root {root} before the bench subcommand.")
     return 0

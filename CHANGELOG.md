@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- Linux and macOS shell launchers for installation and benchmarking.
 - One-command installation of the pinned upstream eval suite into a managed checkout.
 - Repository-local judge configuration and benchmark results.
 - Benchmark launcher with automatic judge preflight, suite selection and report comparison.

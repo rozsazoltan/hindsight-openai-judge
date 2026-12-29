@@ -28,7 +28,7 @@ def run_uv(evals: Path, args: list[str], *, use_env: bool = True) -> int:
     environment = None
     if use_env:
         if not ENV_FILE.is_file():
-            raise ValueError("Missing .env. Run install.ps1 and configure the judge.")
+            raise ValueError("Missing .env. Run ./install.sh or .\\install.ps1 and configure the judge.")
         command += ["--env-file", str(ENV_FILE)]
         # uv gives inherited variables precedence over the env file. Make this
         # repository's file authoritative for judge configuration.
@@ -60,7 +60,7 @@ def main() -> int:
     root = args.hindsight_root.expanduser().resolve()
     evals = root / EVALS
     if not (root / TARGET).is_file():
-        parser.error("Hindsight evals not installed. Run install.ps1 first.")
+        parser.error("Hindsight evals not installed. Run ./install.sh or .\\install.ps1 first.")
     if args.command == "smoke":
         return smoke(evals)
     if args.command == "compare":
