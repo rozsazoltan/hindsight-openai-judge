@@ -8,6 +8,13 @@ This unofficial patch repository installs its own pinned upstream checkout, adds
 
 Prerequisites: Git, Python 3.11+, [uv](https://docs.astral.sh/uv/), a running Hindsight API server, and an independent judge API.
 
+Clone this repository and enter its directory:
+
+```sh
+git clone https://github.com/rozsazoltan/hindsight-openai-judge.git
+cd hindsight-openai-judge
+```
+
 From the repository root on Linux or macOS (Python 3.11+ must be available as `python3`):
 
 ```sh
