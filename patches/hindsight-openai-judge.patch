@@ -1,0 +1,142 @@
+diff --git a/hindsight-system-evals/hindsight_system_evals/judge.py b/hindsight-system-evals/hindsight_system_evals/judge.py
+index b97f7d9..11ab3d8 100644
+--- a/hindsight-system-evals/hindsight_system_evals/judge.py
++++ b/hindsight-system-evals/hindsight_system_evals/judge.py
+@@ -11,10 +11,9 @@ load-bearing:
+   re-asked at a higher temperature and upheld only on majority agreement, so one
+   noisy sample cannot fail a run. Verdicts that pass first time cost one call.
+ 
+-Two backends, because the environments differ: a developer usually has a Gemini
+-API key, while the perf workflow authenticates every quality benchmark with a
+-VertexAI service account. Both go through ``google-genai`` — never through
+-``hindsight_api``, so nothing here can depend on engine internals.
++Gemini and VertexAI use ``google-genai``. OpenAI-compatible endpoints use the
++OpenAI SDK. All three are independent of ``hindsight_api`` and the model under
++test.
+ """
+ 
+ from __future__ import annotations
+@@ -27,6 +26,7 @@ from functools import cache
+ 
+ from google import genai
+ from google.genai import types
++from openai import AsyncOpenAI
+ 
+ _CONFIRMATIONS = int(os.getenv("HINDSIGHT_EVAL_JUDGE_CONFIRMATIONS", "2"))
+ _CONFIRM_TEMPERATURE = float(os.getenv("HINDSIGHT_EVAL_JUDGE_CONFIRM_TEMPERATURE", "0.5"))
+@@ -51,20 +51,43 @@ class Verdict:
+     reasoning: str
+ 
+ 
++def _judge_api_key() -> str:
++    return os.getenv("HINDSIGHT_EVAL_JUDGE_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
++
++
++def _judge_provider() -> str:
++    provider = os.getenv("HINDSIGHT_EVAL_JUDGE_PROVIDER", "gemini" if _judge_api_key() else "vertexai")
++    if provider not in {"openai", "gemini", "vertexai"}:
++        raise RuntimeError(f"Unsupported judge provider: {provider}")
++    return provider
++
++
+ def judge_model() -> str:
+-    # The perf workflow names Vertex models with a "google/" prefix; the SDK wants
+-    # the bare name. Accepting both keeps one env convention across benchmarks.
++    if _judge_provider() == "openai":
++        model = os.getenv("HINDSIGHT_EVAL_JUDGE_MODEL")
++        if not model:
++            raise RuntimeError("The OpenAI-compatible judge needs HINDSIGHT_EVAL_JUDGE_MODEL.")
++        return model
++    # The Google SDK expects the bare model name.
+     return os.getenv("HINDSIGHT_EVAL_JUDGE_MODEL", "gemini-2.5-flash").removeprefix("google/")
+ 
+ 
+-def _judge_api_key() -> str:
+-    return os.getenv("HINDSIGHT_EVAL_JUDGE_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
++def _openai_client() -> AsyncOpenAI:
++    # Do not cache async clients across pytest event loops or after closing them.
++    base_url = os.getenv("HINDSIGHT_EVAL_JUDGE_BASE_URL")
++    api_key = os.getenv("HINDSIGHT_EVAL_JUDGE_API_KEY")
++    if not base_url or not api_key:
++        raise RuntimeError(
++            "The OpenAI-compatible judge needs HINDSIGHT_EVAL_JUDGE_BASE_URL "
++            "and HINDSIGHT_EVAL_JUDGE_API_KEY."
++        )
++    return AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=120.0, max_retries=2)
+ 
+ 
+ @cache
+ def _client() -> genai.Client:
+     """An API-key client when a key is set, otherwise VertexAI from a service account."""
+-    provider = os.getenv("HINDSIGHT_EVAL_JUDGE_PROVIDER", "gemini" if _judge_api_key() else "vertexai")
++    provider = _judge_provider()
+     if provider == "gemini":
+         key = _judge_api_key()
+         if not key:
+@@ -101,23 +124,38 @@ async def _judge_once(response: str, criteria: str, context: str | None, tempera
+     prompt = (
+         f"## Context\n{context}\n\n" if context else ""
+     ) + f"## Criterion\n{criteria}\n\n## Answer to grade\n{response}"
+-    reply = await _client().aio.models.generate_content(
+-        model=judge_model(),
+-        contents=prompt,
+-        config=types.GenerateContentConfig(
+-            system_instruction=_SYSTEM,
+-            temperature=temperature,
+-            response_mime_type="application/json",
+-        ),
+-    )
+-    text = reply.text or ""
++    if _judge_provider() == "openai":
++        model = judge_model()
++        async with _openai_client() as client:
++            reply = await client.chat.completions.create(
++                model=model,
++                messages=[
++                    {"role": "system", "content": _SYSTEM},
++                    {"role": "user", "content": prompt},
++                ],
++                temperature=temperature,
++                response_format={"type": "json_object"},
++            )
++            text = reply.choices[0].message.content or ""
++    else:
++        reply = await _client().aio.models.generate_content(
++            model=judge_model(),
++            contents=prompt,
++            config=types.GenerateContentConfig(
++                system_instruction=_SYSTEM,
++                temperature=temperature,
++                response_mime_type="application/json",
++            ),
++        )
++        text = reply.text or ""
+     try:
+         parsed = json.loads(text[text.index("{") : text.rindex("}") + 1])
+-    except ValueError:
+-        # A judge that returned something unreadable must not silently pass the
+-        # thing it was asked to check.
+-        return Verdict(False, f"judge reply was not JSON: {text[:200]}")
+-    return Verdict(bool(parsed.get("meets_criteria")), str(parsed.get("reasoning", "")))
++        if not isinstance(parsed, dict) or type(parsed.get("meets_criteria")) is not bool:
++            raise ValueError("Expected a JSON object with boolean meets_criteria")
++        return Verdict(parsed["meets_criteria"], str(parsed.get("reasoning", "")))
++    except ValueError as exc:
++        # Invalid judge output is an infrastructure error, not a model verdict.
++        raise RuntimeError("Invalid judge response: expected JSON with boolean meets_criteria") from exc
+ 
+ 
+ async def evaluate(response: str, criteria: str, context: str | None = None, *, confirm_met: bool = False) -> Verdict:
+diff --git a/hindsight-system-evals/pyproject.toml b/hindsight-system-evals/pyproject.toml
+index d497924..d860489 100644
+--- a/hindsight-system-evals/pyproject.toml
++++ b/hindsight-system-evals/pyproject.toml
+@@ -19,6 +19,8 @@ dependencies = [
+     # Gemini API key and the perf workflow's VertexAI service account.
+     "google-genai>=1.0.0",
+     "google-auth>=2.0.0",
++    # Independent judge via an OpenAI-compatible Chat Completions endpoint.
++    "openai>=1.30.0",
+     "hindsight-client",
+     # This package creates the run's database and drops it afterwards; the
+     # server's own venv is a subprocess away and cannot do the cleanup for us.
